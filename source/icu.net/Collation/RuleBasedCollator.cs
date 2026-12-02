@@ -442,6 +442,38 @@ namespace Icu.Collation
 
 		#endregion
 
+		/// <summary>
+		/// Compares two UTF-8 encoded strings based on the rules of this RuleBasedCollator,
+		/// without converting them to UTF-16.
+		/// </summary>
+		/// <param name="source">The source string as UTF-8 bytes</param>
+		/// <param name="target">The target string as UTF-8 bytes</param>
+		/// <returns>The result of comparing the strings; 0 if source == target;
+		/// 1 if source &gt; target; -1 source &lt; target</returns>
+		/// <remarks>Ill-formed UTF-8 does not throw: each ill-formed sequence compares as
+		/// U+FFFD.
+		/// <para>Safe to call concurrently on one collator, like <see cref="Compare"/>.
+		/// Changing a setting concurrently is not; <see cref="Clone"/> per thread instead.</para>
+		/// <para>See <see cref="Compare"/> about normalization of the input.</para>
+		/// <para>Needs ICU 50 or later to compare the bytes directly. With older ICU it
+		/// decodes both strings and calls <see cref="Compare"/>.</para></remarks>
+		public override unsafe int CompareUtf8(ReadOnlySpan<byte> source, ReadOnlySpan<byte> target)
+		{
+			if (!NativeMethods.HasUcolStrcollUTF8)
+			{
+				return base.CompareUtf8(source, target);
+			}
+			// An empty span pins to a null pointer; ICU accepts null with length 0.
+			fixed (byte* s = source)
+			fixed (byte* t = target)
+			{
+				var result = NativeMethods.ucol_strcollUTF8(_collatorHandle, s, source.Length, t,
+					target.Length, out var status);
+				ExceptionFromErrorCode.ThrowIfError(status);
+				return (int) result;
+			}
+		}
+
 		#region IDisposable Support
 
 		/// <summary>

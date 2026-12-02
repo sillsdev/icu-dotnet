@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `Collator.CompareUtf8(byte[], byte[])` and `Collator.CompareUtf8(ReadOnlySpan<byte>,
+  ReadOnlySpan<byte>)` compare UTF-8 text without converting it to UTF-16 first.
+  `RuleBasedCollator` calls ICU's `ucol_strcollUTF8` (ICU 50+) and does not allocate; with older
+  ICU, or in other `Collator` subclasses, the bytes are decoded and passed to `Compare`.
+- Direct dependency on `System.Memory` for net462 and netstandard2.0.
+
 ### Fixed
 
 - Fixed `TypeInitializationException` (`UriFormatException: Invalid URI: The hostname could not be

@@ -131,6 +131,11 @@ in FCD form. If yours might not be, set `Collator.NormalizationMode` to
 `NormalizationMode.On` rather than normalizing each string yourself; ICU's check is
 incremental and native, and costs far less.
 
+To compare text that is already UTF-8, use `Collator.CompareUtf8`. It takes `byte[]` or
+`ReadOnlySpan<byte>` and passes the bytes straight to ICU (`ucol_strcollUTF8`, ICU 50 or later)
+without building .NET strings. With ICU older than 50, `CompareUtf8` decodes the bytes and calls
+`Compare`, so it still works but is no faster.
+
 ### Linux
 
 icu-dotnet links with any installed version of ICU shared objects. It is

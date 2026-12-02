@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using Icu.Collation;
 using NUnit.Framework;
@@ -93,6 +94,157 @@ namespace Icu.Tests.Collation
 			using (var ucaCollator = new RuleBasedCollator(rules))
 			{
 				return ucaCollator.Compare(string1, string2);
+			}
+		}
+
+		private static IEnumerable<TestCaseData> Utf8ParityCases()
+		{
+			var pairs = new[]
+			{
+				("a", "b"), ("b", "a"), ("abc", "abc"), ("", ""), ("", "a"), ("a", ""),
+				("abc", "ABC"), ("résumé", "resume"), ("Ärger", "Zebra"), ("côte", "coté"),
+				("ก", "ข"), ("😀", "😁"), ("a\0b", "a\0c"), ("a\0b", "a"),
+				("ČUKIĆ SLOBODAN", "CUKIĆ SVETOZAR"), ("wa", "vb")
+			};
+			foreach (var rules in new[] { string.Empty, SerbianRules, DanishRules })
+			{
+				foreach (var (s, t) in pairs)
+				{
+					yield return new TestCaseData(rules, s, t);
+				}
+			}
+		}
+
+		[TestCaseSource(nameof(Utf8ParityCases))]
+		public void CompareUtf8_MatchesCompare(string rules, string string1, string string2)
+		{
+			using (var collator = new RuleBasedCollator(rules))
+			{
+				var expected = collator.Compare(string1, string2);
+				var bytes1 = Encoding.UTF8.GetBytes(string1);
+				var bytes2 = Encoding.UTF8.GetBytes(string2);
+				Assert.That(collator.CompareUtf8(bytes1, bytes2), Is.EqualTo(expected), "byte[]");
+				Assert.That(collator.CompareUtf8(new ReadOnlySpan<byte>(bytes1), new ReadOnlySpan<byte>(bytes2)),
+					Is.EqualTo(expected), "span");
+			}
+		}
+
+		[Test]
+		public void CompareUtf8_NativeEntryPointFoundOnIcu50AndLater()
+		{
+			var major = int.Parse(Wrapper.IcuVersion.Split('.')[0], CultureInfo.InvariantCulture);
+			Assert.That(NativeMethods.HasUcolStrcollUTF8, Is.EqualTo(major >= 50));
+		}
+
+		[TestCase(null, "a", ExpectedResult = -1)]
+		[TestCase("a", null, ExpectedResult = 1)]
+		[TestCase(null, null, ExpectedResult = 0)]
+		[TestCase(null, "", ExpectedResult = -1)]
+		public int CompareUtf8_NullByteArray(string string1, string string2)
+		{
+			using (var collator = new RuleBasedCollator(string.Empty))
+			{
+				return collator.CompareUtf8(string1 == null ? null : Encoding.UTF8.GetBytes(string1),
+					string2 == null ? null : Encoding.UTF8.GetBytes(string2));
+			}
+		}
+
+		[Test]
+		public void CompareUtf8_DefaultSpans_AreEqual()
+		{
+			using (var collator = new RuleBasedCollator(string.Empty))
+			{
+				Assert.That(collator.CompareUtf8(default(ReadOnlySpan<byte>), ReadOnlySpan<byte>.Empty),
+					Is.EqualTo(0));
+				Assert.That(collator.CompareUtf8(default(ReadOnlySpan<byte>), new ReadOnlySpan<byte>(new[] { (byte)'a' })),
+					Is.EqualTo(-1));
+			}
+		}
+
+		[Test]
+		public void CompareUtf8_Slice_UsesOnlySpanBytes()
+		{
+			using (var collator = new RuleBasedCollator(string.Empty))
+			{
+				var buffer = Encoding.UTF8.GetBytes("xxabcZZ");
+				var abc = Encoding.UTF8.GetBytes("abc");
+				Assert.That(collator.CompareUtf8(new ReadOnlySpan<byte>(buffer, 2, 3), abc), Is.EqualTo(0));
+			}
+		}
+
+		[TestCase(new byte[] { 0xFF }, "�")]
+		[TestCase(new byte[] { (byte)'a', 0xFF, (byte)'b' }, "a�b")]
+		[TestCase(new byte[] { (byte)'a', 0xC3 }, "a�")]
+		public void CompareUtf8_IllFormed_ComparesAsReplacementCharacter(byte[] illFormed, string decoded)
+		{
+			using (var collator = new RuleBasedCollator(string.Empty))
+			{
+				Assert.That(collator.CompareUtf8(illFormed, Encoding.UTF8.GetBytes(decoded)), Is.EqualTo(0));
+			}
+		}
+
+		[Test]
+		public void CompareUtf8_HonorsAttributes()
+		{
+			using (var collator = new RuleBasedCollator(string.Empty))
+			{
+				var ten = Encoding.UTF8.GetBytes("10");
+				var nine = Encoding.UTF8.GetBytes("9");
+				Assert.That(collator.CompareUtf8(ten, nine), Is.EqualTo(-1));
+				collator.NumericCollation = NumericCollation.On;
+				Assert.That(collator.CompareUtf8(ten, nine), Is.EqualTo(1));
+
+				collator.Strength = CollationStrength.Primary;
+				Assert.That(collator.CompareUtf8(Encoding.UTF8.GetBytes("a"), Encoding.UTF8.GetBytes("Á")),
+					Is.EqualTo(0));
+			}
+		}
+
+		[Test]
+		public void CompareUtf8_NormalizationModeOn_CanonicallyEquivalentStringsAreEqual()
+		{
+			using (var collator = new RuleBasedCollator(string.Empty, NormalizationMode.On,
+				CollationStrength.Default))
+			{
+				Assert.That(collator.CompareUtf8(Encoding.UTF8.GetBytes(OutOfOrderMarks),
+					Encoding.UTF8.GetBytes(Composed)), Is.EqualTo(0));
+			}
+		}
+
+		[TestCaseSource(nameof(Utf8ParityCases))]
+		public void CompareUtf8_BaseImplementation_MatchesCompare(string rules, string string1, string string2)
+		{
+			using (var collator = new DelegatingCollator(new RuleBasedCollator(rules)))
+			{
+				var expected = collator.Compare(string1, string2);
+				Assert.That(collator.CompareUtf8(Encoding.UTF8.GetBytes(string1), Encoding.UTF8.GetBytes(string2)),
+					Is.EqualTo(expected));
+			}
+		}
+
+		/// <summary>Exercises the default <see cref="Collator.CompareUtf8(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>.</summary>
+		private sealed class DelegatingCollator : Collator
+		{
+			private readonly Collator _inner;
+			public DelegatingCollator(Collator inner) { _inner = inner; }
+			public override CollationStrength Strength { get => _inner.Strength; set => _inner.Strength = value; }
+			public override NormalizationMode NormalizationMode { get => _inner.NormalizationMode; set => _inner.NormalizationMode = value; }
+			public override FrenchCollation FrenchCollation { get => _inner.FrenchCollation; set => _inner.FrenchCollation = value; }
+			public override CaseLevel CaseLevel { get => _inner.CaseLevel; set => _inner.CaseLevel = value; }
+#pragma warning disable CS0618, CS0672
+			public override HiraganaQuaternary HiraganaQuaternary { get => _inner.HiraganaQuaternary; set => _inner.HiraganaQuaternary = value; }
+#pragma warning restore CS0618, CS0672
+			public override NumericCollation NumericCollation { get => _inner.NumericCollation; set => _inner.NumericCollation = value; }
+			public override CaseFirst CaseFirst { get => _inner.CaseFirst; set => _inner.CaseFirst = value; }
+			public override AlternateHandling AlternateHandling { get => _inner.AlternateHandling; set => _inner.AlternateHandling = value; }
+			public override SortKey GetSortKey(string source) => _inner.GetSortKey(source);
+			public override int Compare(string source, string target) => _inner.Compare(source, target);
+			public override object Clone() => new DelegatingCollator((Collator)_inner.Clone());
+			protected override void Dispose(bool disposing)
+			{
+				if (disposing)
+					_inner.Dispose();
+				base.Dispose(disposing);
 			}
 		}
 
