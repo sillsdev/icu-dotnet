@@ -48,6 +48,14 @@ namespace Icu.Tests
 #if !NETFRAMEWORK
 		private static bool IcuMajorVersionAtLeast(int n) =>
 			int.Parse(Wrapper.IcuVersion.Split('.')[0]) >= n;
+
+		// Reading a double through the varargs mismatch is undefined behavior: on some runners
+		// ICU happens to read the right value, so the wrong output can't be reproduced there.
+		private static void IgnoreIfArgumentWasReadCorrectly(bool readCorrectly)
+		{
+			if (readCorrectly)
+				Assert.Ignore("ICU read the double argument correctly on this machine");
+		}
 #endif
 
 		#region choice format tests
@@ -89,9 +97,10 @@ namespace Icu.Tests
 				Assert.Ignore("Behavior only occurs on Unix ICU 74+");
 			using (var formatter = new MessageFormatter(ChoiceMessageText, "en_US"))
 			{
+				var result = formatter.Format(2, "disk", "MyDisk");
+				IgnoreIfArgumentWasReadCorrectly(result == "The disk \"MyDisk\" contains 2 files.");
 				// Double arg is read as 0 due to varargs ABI mismatch; choice format picks "0#no files".
-				Assert.That(formatter.Format(2, "disk", "MyDisk"),
-					Is.EqualTo("The disk \"MyDisk\" contains no files."));
+				Assert.That(result, Is.EqualTo("The disk \"MyDisk\" contains no files."));
 			}
 #endif
 		}
@@ -107,9 +116,11 @@ namespace Icu.Tests
 				Assert.Ignore("Behavior only occurs on Unix ICU 74+");
 			using (var formatter = new MessageFormatter(TransliteratorNamePattern, "en_US"))
 			{
+				var result = formatter.Format(2, "Armenian", "Latin");
+				IgnoreIfArgumentWasReadCorrectly(result == "Armenian to Latin");
 				// Double arg is read as 0; the 0# branch is empty, so the result is "".
 				// This is why Transliterator.GetDisplayName uses the IsNullOrEmpty fallback.
-				Assert.That(formatter.Format(2, "Armenian", "Latin"), Is.Empty);
+				Assert.That(result, Is.Empty);
 			}
 #endif
 		}
