@@ -28,6 +28,7 @@ namespace Icu.Tests.Collation
 			private readonly Delegate _inner;
 			private readonly object _lock = new object();
 			private readonly HashSet<IntPtr> _closed = new HashSet<IntPtr>();
+			private readonly int _ownerThread = Environment.CurrentManagedThreadId;
 
 			public CloseRecorder(Delegate inner) => _inner = inner;
 
@@ -36,12 +37,17 @@ namespace Icu.Tests.Collation
 				lock (_lock)
 				{
 					_closed.Add(coll);
-					if (coll != IntPtr.Zero)
+					if (coll != IntPtr.Zero && Environment.CurrentManagedThreadId == _ownerThread)
 						Count++;
 				}
 				_inner.DynamicInvoke(coll);
 			}
 
+			/// <summary>
+			/// Closes made on the thread that created the recorder (the test thread). Closes on the
+			/// finalizer thread are left out: a collator leaked by an earlier test can be finalized
+			/// at any time.
+			/// </summary>
 			public int Count { get; private set; }
 
 			public bool WasClosed(IntPtr coll)
