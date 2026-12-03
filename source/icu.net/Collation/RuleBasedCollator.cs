@@ -52,7 +52,11 @@ namespace Icu.Collation
 			///<returns>
 			///true if the handle is valid; otherwise, false.
 			///</returns>
-			public override bool IsInvalid => handle == IntPtr.Zero || handle == new IntPtr(-1) || IsClosed;
+			/// <remarks>
+			/// Must not include IsClosed: SafeHandle marks itself closed before it calls ReleaseHandle,
+			/// so ReleaseHandle would never call ucol_close and every collator would leak its native memory.
+			/// </remarks>
+			public override bool IsInvalid => handle == IntPtr.Zero || handle == new IntPtr(-1);
 		}
 
 		private bool _disposingValue; // To detect redundant calls

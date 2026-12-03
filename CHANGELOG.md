@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Fixed `TypeInitializationException` (`UriFormatException: Invalid URI: The hostname could not be
   parsed`) on first use when the path of `icu.net.dll` is longer than `MAX_PATH` on Windows. .NET
   returns such paths with a `\\?\` prefix, which `new Uri(...)` could not parse.
+- Fixed a native memory leak in `RuleBasedCollator`: disposing or finalizing a collator never called
+  `ucol_close`, so every collator created (including by `Collator.Create` and `Clone`) kept its ICU
+  memory until the process exited, about 24 KB for a one-rule collator and more for larger rules.
+  `Collator.CheckRules` and `Collator.GetCollationRules` leaked the collator they open the same way.
 
 ## [4.0.0] - 2026-09-23
 

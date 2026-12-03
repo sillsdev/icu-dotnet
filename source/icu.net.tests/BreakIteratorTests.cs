@@ -343,10 +343,15 @@ namespace Icu.Tests
 				var last = expected.Last();
 				Assert.That(bi.MoveLast(), Is.EqualTo(last));
 				Assert.That(bi.Current, Is.EqualTo(last));
-				Assert.That(bi.GetRuleStatus(), Is.EqualTo(0));
-				Assert.That(bi.GetRuleStatusVector(), Is.EquivalentTo(expectedStatusRuleVector));
+				// ICU 79 reports the break at the end of the text as a hard line break
+				var expectedLastStatus = IcuMajorVersionAtLeast(79) ? (int)BreakIterator.ULineBreakTag.HARD : 0;
+				Assert.That(bi.GetRuleStatus(), Is.EqualTo(expectedLastStatus));
+				Assert.That(bi.GetRuleStatusVector(), Is.EquivalentTo(new[] { expectedLastStatus }));
 			}
 		}
+
+		private static bool IcuMajorVersionAtLeast(int n) =>
+			int.Parse(Wrapper.IcuVersion.Split('.')[0]) >= n;
 
 		[Test]
 		public void CanSetNewText()
