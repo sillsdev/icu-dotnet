@@ -33,6 +33,13 @@ namespace Icu
 				[MarshalAs(UnmanagedType.LPWStr)] string source, int sourceLength,
 				[MarshalAs(UnmanagedType.LPWStr)] string target, int targetLength);
 
+			[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+			internal unsafe delegate CollationResult ucol_strcollUTF8Delegate(
+				RuleBasedCollator.SafeRuleBasedCollatorHandle collator,
+				byte* source, int sourceLength,
+				byte* target, int targetLength,
+				out ErrorCode status);
+
 			[UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
 			internal delegate int ucol_countAvailableDelegate();
 
@@ -79,6 +86,9 @@ namespace Icu
 			internal ucol_openRulesDelegate ucol_openRules;
 			internal ucol_closeDelegate ucol_close;
 			internal ucol_strcollDelegate ucol_strcoll;
+			internal ucol_strcollUTF8Delegate ucol_strcollUTF8;
+			// null until looked up; false when the loaded ICU (< 50) lacks ucol_strcollUTF8
+			internal bool? hasStrcollUTF8;
 			internal ucol_countAvailableDelegate ucol_countAvailable;
 			internal ucol_openAvailableLocalesDelegate ucol_openAvailableLocales;
 			internal ucol_getSortKeyDelegate ucol_getSortKey;
@@ -188,6 +198,56 @@ namespace Icu
 			if (CollatorMethods.ucol_strcoll == null)
 				CollatorMethods.ucol_strcoll = GetMethod<CollatorMethodsContainer.ucol_strcollDelegate>(IcuI18NLibHandle, "ucol_strcoll");
 			return CollatorMethods.ucol_strcoll(collator, source, sourceLength, target, targetLength);
+		}
+
+		/// <summary>
+		/// Whether the loaded ICU exports <c>ucol_strcollUTF8</c> (added in ICU 50).
+		/// Looks the entry point up on first use.
+		/// </summary>
+		public static bool HasUcolStrcollUTF8
+		{
+			get
+			{
+				// Read the container once: Cleanup can swap in a fresh one concurrently.
+				var methods = CollatorMethods;
+				if (methods.hasStrcollUTF8 == null)
+				{
+					try
+					{
+						methods.ucol_strcollUTF8 =
+							GetMethod<CollatorMethodsContainer.ucol_strcollUTF8Delegate>(IcuI18NLibHandle,
+								"ucol_strcollUTF8");
+						methods.hasStrcollUTF8 = true;
+					}
+					catch (MissingMethodException)
+					{
+						methods.hasStrcollUTF8 = false;
+					}
+				}
+				return methods.hasStrcollUTF8.Value;
+			}
+		}
+
+		/// <summary>
+		/// Compare two UTF-8 strings. Ill-formed sequences are treated as U+FFFD.
+		/// Check <see cref="HasUcolStrcollUTF8"/> before calling.
+		/// </summary>
+		/// <param name="collator">The collator containing the comparison rules.</param>
+		/// <param name="source">The source string. May be null if sourceLength is 0.</param>
+		/// <param name="sourceLength">The length of source in bytes, or -1 if NUL-terminated.</param>
+		/// <param name="target">The target string. May be null if targetLength is 0.</param>
+		/// <param name="targetLength">The length of target in bytes, or -1 if NUL-terminated.</param>
+		/// <param name="status">Receives any error.</param>
+		public static unsafe CollationResult ucol_strcollUTF8(
+			RuleBasedCollator.SafeRuleBasedCollatorHandle collator,
+			byte* source, int sourceLength,
+			byte* target, int targetLength,
+			out ErrorCode status)
+		{
+			if (!HasUcolStrcollUTF8)
+				throw new MissingMethodException("ICU entry point ucol_strcollUTF8 requires ICU 50 or later.");
+			return CollatorMethods.ucol_strcollUTF8(collator, source, sourceLength, target, targetLength,
+				out status);
 		}
 
 		/**

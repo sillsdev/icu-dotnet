@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Icu.Collation
 {
@@ -78,6 +79,71 @@ namespace Icu.Collation
 		/// <returns>The result of comparing the strings; 0 if source == target;
 		/// 1 if source &gt; target; -1 source &lt; target</returns>
 		public abstract int Compare(string source, string target);
+
+		/// <summary>
+		/// Compare two UTF-8 encoded strings.
+		/// </summary>
+		/// <param name="source">The source string as UTF-8 bytes</param>
+		/// <param name="target">The target string as UTF-8 bytes</param>
+		/// <returns>The result of comparing the strings; 0 if source == target;
+		/// 1 if source &gt; target; -1 source &lt; target</returns>
+		/// <remarks>A null reference is considered to be less than any reference that is
+		/// not null, as in <see cref="Compare(string, string)"/>.
+		/// <para>Ill-formed UTF-8 does not throw: each ill-formed sequence compares as
+		/// U+FFFD.</para>
+		/// <para>The default implementation decodes both strings and calls
+		/// <see cref="Compare(string, string)"/>. <see cref="RuleBasedCollator"/> compares the
+		/// bytes directly without allocating.</para></remarks>
+		public virtual int CompareUtf8(byte[] source, byte[] target)
+		{
+			if (source == null)
+			{
+				return target == null ? 0 : -1;
+			}
+			if (target == null)
+			{
+				return 1;
+			}
+			return CompareUtf8(new ReadOnlySpan<byte>(source), new ReadOnlySpan<byte>(target));
+		}
+
+		/// <summary>
+		/// Compare two UTF-8 encoded strings.
+		/// </summary>
+		/// <param name="source">The source string as UTF-8 bytes</param>
+		/// <param name="target">The target string as UTF-8 bytes</param>
+		/// <returns>The result of comparing the strings; 0 if source == target;
+		/// 1 if source &gt; target; -1 source &lt; target</returns>
+		/// <remarks>Ill-formed UTF-8 does not throw: each ill-formed sequence compares as
+		/// U+FFFD.
+		/// <para>The default implementation decodes both strings and calls
+		/// <see cref="Compare(string, string)"/>. <see cref="RuleBasedCollator"/> compares the
+		/// bytes directly without allocating.</para></remarks>
+		public virtual int CompareUtf8(ReadOnlySpan<byte> source, ReadOnlySpan<byte> target)
+		{
+			return Compare(DecodeUtf8(source), DecodeUtf8(target));
+		}
+
+		internal static string DecodeUtf8(ReadOnlySpan<byte> bytes)
+		{
+#if NET
+			return Encoding.UTF8.GetString(bytes);
+#else
+			// net462/netstandard2.0 have no Encoding.GetString(ReadOnlySpan<byte>), and
+			// System.Memory doesn't add one.
+			if (bytes.IsEmpty)
+			{
+				return string.Empty;
+			}
+			unsafe
+			{
+				fixed (byte* p = bytes)
+				{
+					return Encoding.UTF8.GetString(p, bytes.Length);
+				}
+			}
+#endif
+		}
 
 		/// <summary>
 		/// Thread safe cloning operation.
