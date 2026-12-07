@@ -401,7 +401,8 @@ namespace Icu
 			{
 				foreach (var split in appInfo.SplitSourceDirs)
 				{
-					if (split.Contains(abi, StringComparison.Ordinal))
+					// Split APK file names use underscores: split_config.arm64_v8a.apk
+					if (split.Contains(abi.Replace('-', '_'), StringComparison.Ordinal))
 						return split;
 				}
 			}
@@ -411,17 +412,27 @@ namespace Icu
 
 		private static string? GetAbiFolder()
 		{
+			// NativeLibraryDir ends in the instruction set (arm64, arm), but APKs name the folder
+			// after the ABI (lib/arm64-v8a, lib/armeabi-v7a). Only the x86 names are the same.
 			var nativeDir = Android.App.Application.Context?.ApplicationInfo?.NativeLibraryDir;
-			if (!string.IsNullOrEmpty(nativeDir))
-				return Path.GetFileName(nativeDir.TrimEnd('/'));
+			var instructionSet = string.IsNullOrEmpty(nativeDir)
+				? null
+				: Path.GetFileName(nativeDir.TrimEnd('/'));
 
-			return Android.OS.Build.SupportedAbis?.FirstOrDefault() switch
+			return instructionSet switch
 			{
+				"arm64" => "arm64-v8a",
+				"arm" => "armeabi-v7a",
 				"x86_64" => "x86_64",
-				"arm64-v8a" => "arm64-v8a",
-				"armeabi-v7a" => "armeabi-v7a",
 				"x86" => "x86",
-				_ => null
+				_ => Android.OS.Build.SupportedAbis?.FirstOrDefault() switch
+				{
+					"x86_64" => "x86_64",
+					"arm64-v8a" => "arm64-v8a",
+					"armeabi-v7a" => "armeabi-v7a",
+					"x86" => "x86",
+					_ => null
+				}
 			};
 		}
 
