@@ -189,10 +189,10 @@ namespace Icu
 			}
 
 			// Fallback when libs are not materialized on disk (APK zip path).
-			var apkPath = GetNativeLibraryApkPath();
 			var abi = GetAbiFolder();
-			if (apkPath != null && abi != null)
+			if (abi != null)
 			{
+				foreach (var apkPath in GetApkPaths())
 				foreach (var fileName in GetLibraryFileNameVariants(libraryFileName))
 				{
 					var zipPath = $"{apkPath}!/lib/{abi}/{fileName}";
@@ -390,41 +390,17 @@ namespace Icu
 			return JavaLoadedLibrary;
 		}
 
-		private static string? GetNativeLibraryApkPath()
-		{
-			var appInfo = Android.App.Application.Context?.ApplicationInfo;
-			if (appInfo == null)
-				return null;
-
-			var abi = GetAbiFolder();
-			if (!string.IsNullOrEmpty(abi) && appInfo.SplitSourceDirs != null)
+		// The APK's lib folder is named after the ABI. NativeLibraryDir can't be used for this:
+		// it ends in the instruction set (arm64), which only matches the ABI name on x86.
+		private static string? GetAbiFolder() =>
+			RuntimeInformation.ProcessArchitecture switch
 			{
-				foreach (var split in appInfo.SplitSourceDirs)
-				{
-					if (NativeMethods.IsAndroidSplitApkForAbi(split, abi))
-						return split;
-				}
-			}
-
-			return appInfo.SourceDir;
-		}
-
-		private static string? GetAbiFolder()
-		{
-			var nativeDir = Android.App.Application.Context?.ApplicationInfo?.NativeLibraryDir;
-			var abi = NativeMethods.GetAndroidAbiFolder(nativeDir);
-			if (!string.IsNullOrEmpty(abi))
-				return abi;
-
-			return Android.OS.Build.SupportedAbis?.FirstOrDefault() switch
-			{
-				"x86_64" => "x86_64",
-				"arm64-v8a" => "arm64-v8a",
-				"armeabi-v7a" => "armeabi-v7a",
-				"x86" => "x86",
+				Architecture.Arm64 => "arm64-v8a",
+				Architecture.Arm => "armeabi-v7a",
+				Architecture.X64 => "x86_64",
+				Architecture.X86 => "x86",
 				_ => null
 			};
-		}
 
 		// dlopen lives in libdl on modern Android; keep libc paths as a fallback.
 		private static readonly string SystemLibdlPath = File.Exists("/system/lib64/libdl.so")
