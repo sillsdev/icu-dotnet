@@ -354,6 +354,40 @@ namespace Icu
 			return int.TryParse(mid, out majorVersion) && majorVersion > 0;
 		}
 
+		/// <summary>
+		/// Map Android's <c>NativeLibraryDir</c>, which ends in an instruction set such as <c>arm64</c>,
+		/// to the APK's lib folder for that ABI (<c>arm64-v8a</c>). Other names pass through.
+		/// </summary>
+		internal static string GetAndroidAbiFolder(string nativeLibraryDir)
+		{
+			if (string.IsNullOrEmpty(nativeLibraryDir))
+				return null;
+
+			var instructionSet = Path.GetFileName(nativeLibraryDir.TrimEnd('/'));
+			switch (instructionSet)
+			{
+				case "arm64":
+					return "arm64-v8a";
+				case "arm":
+					return "armeabi-v7a";
+				default:
+					return instructionSet;
+			}
+		}
+
+		/// <summary>
+		/// Whether a split APK such as <c>split_config.arm64_v8a.apk</c> is the one for
+		/// <paramref name="abi"/>. Split names use <c>_</c> where ABI names use <c>-</c>.
+		/// </summary>
+		internal static bool IsAndroidSplitApkForAbi(string apkPath, string abi)
+		{
+			if (string.IsNullOrEmpty(apkPath) || string.IsNullOrEmpty(abi))
+				return false;
+
+			var name = Path.GetFileNameWithoutExtension(apkPath);
+			return name.EndsWith("." + abi.Replace('-', '_'), StringComparison.Ordinal);
+		}
+
 		private static bool LocateIcuLibrary(string libraryName)
 		{
 			Trace.WriteLineIf(Verbose, $"icu.net: Locating ICU library '{libraryName}'");
