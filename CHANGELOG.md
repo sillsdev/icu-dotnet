@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   APK, as with app bundle installs (`MissingMethodException: ICU entry point u_setDataDirectory_70
   was not found`). icu.net looked for them in the APK under `lib/arm64` and `lib/arm` instead of
   `lib/arm64-v8a` and `lib/armeabi-v7a`.
+- Fixed ICU failing to load from a plain APK on Android 10 and older, which refuse to load the
+  copies icu.net makes in `files/native-libs`. icu.net now falls back to the libraries Android
+  extracted at install.
 
 ## [4.0.0] - 2026-09-23
 

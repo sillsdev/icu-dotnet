@@ -165,27 +165,23 @@ namespace Icu
 
 		private static IntPtr LoadBundledNativeLibrary(string libraryFileName)
 		{
-			var nativeDir = _writableNativeLibDir
-			                ?? Android.App.Application.Context?.ApplicationInfo?.NativeLibraryDir;
-			if (!string.IsNullOrEmpty(nativeDir))
+			foreach (var nativeDir in GetNativeLibraryDirs())
+			foreach (var candidate in GetNativeLibraryCandidates(nativeDir, libraryFileName))
 			{
-				foreach (var candidate in GetNativeLibraryCandidates(nativeDir, libraryFileName))
+				// Prefer NativeLibrary.Load so NativeLibrary.TryGetExport can resolve symbols.
+				try
 				{
-					// Prefer NativeLibrary.Load so NativeLibrary.TryGetExport can resolve symbols.
-					try
-					{
-						var handle = NativeLibrary.Load(candidate);
-						if (handle != IntPtr.Zero)
-							return handle;
-					}
-					catch (DllNotFoundException)
-					{
-					}
-
-					var dlopenHandle = Dlopen(candidate, RTLD_NOW | RTLD_GLOBAL);
-					if (dlopenHandle != IntPtr.Zero)
-						return dlopenHandle;
+					var handle = NativeLibrary.Load(candidate);
+					if (handle != IntPtr.Zero)
+						return handle;
 				}
+				catch (DllNotFoundException)
+				{
+				}
+
+				var dlopenHandle = Dlopen(candidate, RTLD_NOW | RTLD_GLOBAL);
+				if (dlopenHandle != IntPtr.Zero)
+					return dlopenHandle;
 			}
 
 			// Fallback when libs are not materialized on disk (APK zip path).
@@ -218,6 +214,18 @@ namespace Icu
 				return javaHandle;
 
 			return IntPtr.Zero;
+		}
+
+		// Android 8.1 and 10 refuse to load the copies ("not accessible for the namespace") but accept the
+		// installed libraries, which exist when the APK extracts them at install.
+		private static IEnumerable<string> GetNativeLibraryDirs()
+		{
+			if (_writableNativeLibDir != null)
+				yield return _writableNativeLibDir;
+
+			var installedDir = Android.App.Application.Context?.ApplicationInfo?.NativeLibraryDir;
+			if (!string.IsNullOrEmpty(installedDir))
+				yield return installedDir;
 		}
 
 		private static IEnumerable<string> GetNativeLibraryCandidates(string nativeDir, string libraryFileName)
