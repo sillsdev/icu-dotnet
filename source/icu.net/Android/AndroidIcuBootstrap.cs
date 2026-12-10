@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Android.Content;
+using Dalvik.SystemInterop;
 
 namespace Icu
 {
@@ -18,7 +19,6 @@ namespace Icu
 		private static readonly object DataSetupLock = new();
 		// JavaSystem.LoadLibrary succeeds without a real dlopen handle; NativeMethods.AndroidDlsym recognizes this sentinel.
 		private static readonly IntPtr JavaLoadedLibrary = (IntPtr)1;
-		private static string? _writableNativeLibDir;
 		private static int _icuMajorVersion;
 		private static bool _configured;
 
@@ -33,8 +33,7 @@ namespace Icu
 				return;
 
 			_icuMajorVersion = DetectBundledIcuMajorVersion(context);
-			var loadDir = EnsureWritableNativeLibs(nativeDir, context);
-			NativeMethods.PreferredDirectory = loadDir;
+			NativeMethods.PreferredDirectory = nativeDir;
 			NativeMethods.AndroidBundledIcuMajorVersion = _icuMajorVersion;
 			NativeMethods.AndroidLoadNativeLibrary = LoadBundledNativeLibrary;
 			EnsureIcuDataFile(context);
@@ -165,13 +164,13 @@ namespace Icu
 
 		private static IntPtr LoadBundledNativeLibrary(string libraryFileName)
 		{
-			foreach (var nativeDir in GetNativeLibraryDirs())
-			foreach (var candidate in GetNativeLibraryCandidates(nativeDir, libraryFileName))
+			var path = FindInstalledLibrary(libraryFileName);
+			if (path != null)
 			{
 				// Prefer NativeLibrary.Load so NativeLibrary.TryGetExport can resolve symbols.
 				try
 				{
-					var handle = NativeLibrary.Load(candidate);
+					var handle = NativeLibrary.Load(path);
 					if (handle != IntPtr.Zero)
 						return handle;
 				}
@@ -179,63 +178,34 @@ namespace Icu
 				{
 				}
 
-				var dlopenHandle = Dlopen(candidate, RTLD_NOW | RTLD_GLOBAL);
+				var dlopenHandle = Dlopen(path, RTLD_NOW | RTLD_GLOBAL);
 				if (dlopenHandle != IntPtr.Zero)
 					return dlopenHandle;
 			}
 
-			// Fallback when libs are not materialized on disk (APK zip path).
-			var abi = GetAbiFolder();
-			if (abi != null)
-			{
-				foreach (var apkPath in GetApkPaths())
-				foreach (var fileName in GetLibraryFileNameVariants(libraryFileName))
-				{
-					var zipPath = $"{apkPath}!/lib/{abi}/{fileName}";
-					try
-					{
-						var handle = NativeLibrary.Load(zipPath);
-						if (handle != IntPtr.Zero)
-							return handle;
-					}
-					catch (DllNotFoundException)
-					{
-					}
-
-					var dlopenHandle = Dlopen(zipPath, RTLD_NOW | RTLD_GLOBAL);
-					if (dlopenHandle != IntPtr.Zero)
-						return dlopenHandle;
-				}
-			}
-
 			// Last resort when dlopen/NativeLibrary cannot open the .so directly.
-			var javaHandle = TryLoadWithJavaLibrary(libraryFileName);
-			if (javaHandle != IntPtr.Zero)
-				return javaHandle;
-
-			return IntPtr.Zero;
+			return TryLoadWithJavaLibrary(libraryFileName);
 		}
 
-		// Android 8.1 and 10 refuse to load the copies ("not accessible for the namespace") but accept the
-		// installed libraries, which exist when the APK extracts them at install.
-		private static IEnumerable<string> GetNativeLibraryDirs()
+		// The class loader does the lookup System.loadLibrary uses, so it knows whether the libraries were
+		// extracted at install or stay inside an APK split (apk!/lib/<abi>/...), and which ABI applies.
+		private static string? FindInstalledLibrary(string libraryFileName)
 		{
-			if (_writableNativeLibDir != null)
-				yield return _writableNativeLibDir;
+			if (Android.App.Application.Context?.ClassLoader is not BaseDexClassLoader loader)
+				return null;
 
-			var installedDir = Android.App.Application.Context?.ApplicationInfo?.NativeLibraryDir;
-			if (!string.IsNullOrEmpty(installedDir))
-				yield return installedDir;
-		}
-
-		private static IEnumerable<string> GetNativeLibraryCandidates(string nativeDir, string libraryFileName)
-		{
 			foreach (var fileName in GetLibraryFileNameVariants(libraryFileName))
 			{
-				var path = Path.Combine(nativeDir, fileName);
-				if (File.Exists(path))
-					yield return path;
+				if (!fileName.StartsWith("lib", StringComparison.Ordinal) ||
+				    !fileName.EndsWith(".so", StringComparison.Ordinal))
+					continue;
+
+				var path = loader.FindLibrary(fileName[3..^3]);
+				if (!string.IsNullOrEmpty(path))
+					return path;
 			}
+
+			return null;
 		}
 
 		private static IEnumerable<string> GetLibraryFileNameVariants(string libraryFileName)
@@ -255,102 +225,6 @@ namespace Icu
 			         libraryFileName.StartsWith("libicu", StringComparison.Ordinal))
 			{
 				yield return $"{libraryFileName}.{_icuMajorVersion}";
-			}
-		}
-
-		private static string EnsureWritableNativeLibs(string readOnlyNativeDir, Context context)
-		{
-			if (_writableNativeLibDir != null)
-				return _writableNativeLibDir;
-
-			lock (DataSetupLock)
-			{
-				if (_writableNativeLibDir != null)
-					return _writableNativeLibDir;
-
-				var destDir = Path.Combine(context.FilesDir!.AbsolutePath, "native-libs");
-				Directory.CreateDirectory(destDir);
-
-				var libs = new List<string> { "libc++_shared.so" };
-				foreach (var lib in new[] { "icudata", "icuuc", "icui18n" })
-				{
-					libs.Add($"lib{lib}.so");
-					if (_icuMajorVersion > 0)
-						libs.Add($"lib{lib}.so.{_icuMajorVersion}");
-				}
-
-				foreach (var lib in libs.Distinct())
-				{
-					var dst = Path.Combine(destDir, lib);
-					if (File.Exists(dst))
-						continue;
-
-					var src = Path.Combine(readOnlyNativeDir, lib);
-					if (File.Exists(src))
-					{
-						File.Copy(src, dst);
-						continue;
-					}
-
-					// NativeLibraryDir often has no regular files to copy (split APK / linker-loaded
-					// libs). Fall back to extracting the .so entries from the installed APK(s).
-					TryExtractNativeLibraryFromApk(lib, dst);
-				}
-
-				foreach (var lib in new[] { "icudata", "icuuc", "icui18n" })
-				{
-					var unversioned = Path.Combine(destDir, $"lib{lib}.so");
-					var versioned = Path.Combine(destDir, $"lib{lib}.so.{_icuMajorVersion}");
-					if (!File.Exists(unversioned) || File.Exists(versioned))
-						continue;
-
-					try
-					{
-						File.CreateSymbolicLink(versioned, unversioned);
-					}
-					catch (IOException)
-					{
-						File.Copy(unversioned, versioned, overwrite: false);
-					}
-				}
-
-				_writableNativeLibDir = destDir;
-				return destDir;
-			}
-		}
-
-		private static void TryExtractNativeLibraryFromApk(string libraryFileName, string destinationPath)
-		{
-			var abi = GetAbiFolder();
-			if (abi == null)
-				return;
-
-			var entryName = $"lib/{abi}/{libraryFileName}";
-			foreach (var apkPath in GetApkPaths())
-			{
-				if (string.IsNullOrEmpty(apkPath) || !File.Exists(apkPath))
-					continue;
-
-				try
-				{
-					using var zip = ZipFile.OpenRead(apkPath);
-					var entry = zip.GetEntry(entryName);
-					if (entry == null)
-						continue;
-
-					var tempPath = destinationPath + ".tmp";
-					using (var input = entry.Open())
-					using (var output = File.Create(tempPath))
-						input.CopyTo(output);
-					File.Move(tempPath, destinationPath, overwrite: true);
-					return;
-				}
-				catch (InvalidDataException)
-				{
-				}
-				catch (IOException)
-				{
-				}
 			}
 		}
 
@@ -397,18 +271,6 @@ namespace Icu
 
 			return JavaLoadedLibrary;
 		}
-
-		// The APK's lib folder is named after the ABI. NativeLibraryDir can't be used for this:
-		// it ends in the instruction set (arm64), which only matches the ABI name on x86.
-		private static string? GetAbiFolder() =>
-			RuntimeInformation.ProcessArchitecture switch
-			{
-				Architecture.Arm64 => "arm64-v8a",
-				Architecture.Arm => "armeabi-v7a",
-				Architecture.X64 => "x86_64",
-				Architecture.X86 => "x86",
-				_ => null
-			};
 
 		// dlopen lives in libdl on modern Android; keep libc paths as a fallback.
 		private static readonly string SystemLibdlPath = File.Exists("/system/lib64/libdl.so")

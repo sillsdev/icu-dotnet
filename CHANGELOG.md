@@ -38,8 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   was not found`). icu.net looked for them in the APK under `lib/arm64` and `lib/arm` instead of
   `lib/arm64-v8a` and `lib/armeabi-v7a`.
 - Fixed ICU failing to load from a plain APK on Android 10 and older, which refuse to load the
-  copies icu.net makes in `files/native-libs`. icu.net now falls back to the libraries Android
-  extracted at install.
+  copies icu.net made in `files/native-libs`.
+- On Android, icu.net now asks the app's class loader where the ICU libraries are (the lookup
+  `System.loadLibrary` uses) and loads them from there, instead of copying them to
+  `files/native-libs`.
 
 ## [4.0.0] - 2026-09-23
 
