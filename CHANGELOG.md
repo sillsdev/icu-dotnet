@@ -33,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ucol_close`, so every collator created (including by `Collator.Create` and `Clone`) kept its ICU
   memory until the process exited, about 24 KB for a one-rule collator and more for larger rules.
   `Collator.CheckRules` and `Collator.GetCollationRules` leaked the collator they open the same way.
+- Fixed ICU failing to load on ARM Android devices when native libraries are not extracted from the
+  APK, as with app bundle installs (`MissingMethodException: ICU entry point u_setDataDirectory_70
+  was not found`). icu.net looked for them in the APK under `lib/arm64` and `lib/arm` instead of
+  `lib/arm64-v8a` and `lib/armeabi-v7a`.
+- Fixed ICU failing to load from a plain APK on Android 10 and older, which refuse to load the
+  copies icu.net made in `files/native-libs`.
+- On Android, icu.net now asks the app's class loader where the ICU libraries are (the lookup
+  `System.loadLibrary` uses) and loads them from there, instead of copying them to
+  `files/native-libs`.
 
 ## [4.0.0] - 2026-09-23
 
