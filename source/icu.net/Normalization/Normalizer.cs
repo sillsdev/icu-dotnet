@@ -34,6 +34,9 @@ namespace Icu
 
 		private static Normalizer2 GetNormalizer(UNormalizationMode mode)
 		{
+			if (mode == UNormalizationMode.UNORM_FCD)
+				return Normalizer2.GetInstance(null, "nfc", Normalizer2.Mode.FCD);
+
 			return Normalizer2.GetInstance(null,
 				mode == UNormalizationMode.UNORM_NFC || mode == UNormalizationMode.UNORM_NFD
 					? "nfc"
@@ -51,8 +54,11 @@ namespace Icu
 		/// <returns></returns>
 		public static string Normalize(string src, UNormalizationMode mode)
 		{
-			var normalizer = GetNormalizer(mode);
-			return normalizer.Normalize(src);
+			// ICU uses a no-op normalizer for UNORM_NONE.
+			if (mode == UNormalizationMode.UNORM_NONE)
+				return src ?? string.Empty;
+
+			return GetNormalizer(mode).Normalize(src);
 		}
 
 		/// <summary>
@@ -63,8 +69,7 @@ namespace Icu
 		/// <returns></returns>
 		public static bool IsNormalized(string src, UNormalizationMode mode)
 		{
-			var normalizer = GetNormalizer(mode);
-			return normalizer.IsNormalized(src);
+			return mode == UNormalizationMode.UNORM_NONE || GetNormalizer(mode).IsNormalized(src);
 		}
 	}
 }

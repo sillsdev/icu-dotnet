@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - On Android, icu.net now asks the app's class loader where the ICU libraries are (the lookup
   `System.loadLibrary` uses) and loads them from there, instead of copying them to
   `files/native-libs`.
+- Fixed `Normalizer.Normalize` and `Normalizer.IsNormalized` treating `UNORM_FCD` and
+  `UNORM_NONE` as NFKD. They now use ICU's FCD checks and normalization for `UNORM_FCD`
+  and leave text unchanged and report it as normalized for `UNORM_NONE`.
 
 ## [4.0.0] - 2026-09-23
 
